@@ -21,8 +21,11 @@
 // display_damage::plan(). The panel refreshes a screen column at a time; on
 // its own driver (src/drivers/panel_driver.h, kernel/panel) the buffer is
 // portrait, the screen turned, so every write runs along the refresh and a
-// moving line is never seen broken. On the stock driver, should that not
-// load, a moving line goes a column at a time instead.
+// moving line is never seen broken. On the stock driver (firmware 1.4, where
+// that module cannot load) the panel is put back in portrait through the
+// driver's debugfs node and each push turned to match (display_turn.h), with
+// the same result. Only where neither is there does a moving line go a column
+// at a time instead.
 class Display {
 public:
     static constexpr int width = 320, height = 240;
@@ -52,6 +55,9 @@ private:
     bool changed = false;
     bool native = false;   // the panel on its own driver (src/drivers/panel_driver.h), to give back
     bool portrait = false; // its 240 x 320 mode: the buffer is the screen turned (push())
+    bool turned = false;   // the stock driver with the panel in portrait (display_turn.h): the buffer holds parts
+    int command = -1;      // that driver's debugfs command node
+    int address_mode = -1; // MADCTL last sent through it, -1 when not known
     void* pixels = nullptr;
 
     // Worker hand-off: `pending` is the next frame, `shown` what the panel holds.
@@ -67,5 +73,7 @@ private:
 
     void run();
     void push(); // Worker: sends what differs between `pending` and `shown` (display_damage::plan).
+    bool turn(); // Opens the stock driver's command node when the panel is on st7796s at rotation 270.
+    bool send_mode(int mode); // Worker: MADCTL through the command node, unless it is that already.
     void release();
 };

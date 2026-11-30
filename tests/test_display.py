@@ -15,6 +15,13 @@ class DisplayTests(unittest.TestCase):
             result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
             self.assertIn("display damage ok", result.stdout)
 
+    def test_turned_pushes_land_where_landscape_shows_them(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "display_turn"
+            compile_fixture(binary, "tests/display_turn.cpp")
+            result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+            self.assertIn("display turn ok", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
