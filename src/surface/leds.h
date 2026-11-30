@@ -33,7 +33,9 @@ enum class ButtonLightKind : uint8_t { None, White, WhiteRed, Red, Green };
 // Values 1 and 2 are the button's own colour, dim and full. Only white/red
 // buttons show red: 3 is dim red and 4 is red with some white showing. A
 // single-colour light shows 3 and 4 at full, so they are refused there.
-enum class ButtonLight : uint8_t { Off = 0, Dim = 1, Bright = 2, RedDim = 3, RedBright = 4 };
+// 6 is what stock 1.4.0.8 sends for a Shift job's page that is open (Step
+// Edit on Seq, Knob FX's list, Flex Beat, Save Sample), white/red only.
+enum class ButtonLight : uint8_t { Off = 0, Dim = 1, Bright = 2, RedDim = 3, RedBright = 4, RedFull = 6 };
 
 constexpr std::array<ButtonLightKind, size_t(SurfaceButton::Count)> surface_button_lights {{
     ButtonLightKind::WhiteRed, ButtonLightKind::WhiteRed,  // Sample, SEQ
@@ -54,7 +56,7 @@ inline bool button_light_supported(SurfaceButton button, ButtonLight light) {
     if (button >= SurfaceButton::Count) return false;
     auto kind = surface_button_lights[size_t(button)];
     if (kind == ButtonLightKind::None) return false;
-    return light <= ButtonLight::Bright || kind == ButtonLightKind::WhiteRed;
+    return light <= ButtonLight::Bright || (kind == ButtonLightKind::WhiteRed && (light <= ButtonLight::RedBright || light == ButtonLight::RedFull));
 }
 
 inline MidiPacket surface_cc_packet(uint8_t number, uint8_t value) {
