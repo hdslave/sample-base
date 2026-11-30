@@ -19,7 +19,7 @@ constexpr uint8_t MY = 0x80, MX = 0x40, MV = 0x20;
 // placed by MADCTL (MV swaps the window's axes, then MY mirrors the memory's
 // rows and MX its columns).
 struct Panel {
-    std::vector<uint32_t> memory = std::vector<uint32_t>(size_t(memory_columns) * memory_rows, 0);
+    std::vector<uint16_t> memory = std::vector<uint16_t>(size_t(memory_columns) * memory_rows, 0);
     static size_t at(uint8_t mode, int x, int y) {
         int row = (mode & MV) ? x : y, column = (mode & MV) ? y : x;
         if (mode & MY) row = memory_rows - 1 - row;
@@ -29,7 +29,7 @@ struct Panel {
     }
     // One DirtyFB. Each buffer row of the window lands in a single memory row
     // when MV is clear: the write runs along the panel's refresh.
-    void flush(uint8_t mode, const std::vector<uint32_t>& buffer, const display_turn::Clip& c) {
+    void flush(uint8_t mode, const std::vector<uint16_t>& buffer, const display_turn::Clip& c) {
         assert(c.x1 >= 0 && c.y1 >= 0 && c.x2 <= width && c.y2 <= height && c.x1 < c.x2 && c.y1 < c.y2);
         for (int y = c.y1; y < c.y2; ++y) {
             size_t first_row = at(mode, c.x1, y) / memory_columns;
@@ -41,7 +41,7 @@ struct Panel {
         }
     }
     // What the stock driver's landscape mode shows at screen (x, y).
-    uint32_t shown(int x, int y) const { return memory[at(display_turn::landscape, x, y)]; }
+    uint16_t shown(int x, int y) const { return memory[at(display_turn::landscape, x, y)]; }
 };
 
 struct Frame {
@@ -52,7 +52,7 @@ struct Frame {
 };
 
 // Sends `rects` of `now` turned; returns the MADCTL changes it took.
-int send(Panel& panel, std::vector<uint32_t>& buffer, const Frame& now, const std::vector<Rect>& rects, int& mode) {
+int send(Panel& panel, std::vector<uint16_t>& buffer, const Frame& now, const std::vector<Rect>& rects, int& mode) {
     int changes = 0;
     for (const Part& part : display_turn::parts(rects, mode)) {
         assert(!(part.mode & MV));
@@ -67,13 +67,16 @@ int send(Panel& panel, std::vector<uint32_t>& buffer, const Frame& now, const st
 
 void same(const Panel& panel, const Frame& frame) {
     for (int y = 0; y < height; ++y)
-        for (int x = 0; x < width; ++x) assert(panel.shown(x, y) == frame.px[size_t(y) * width + x]);
+        for (int x = 0; x < width; ++x) assert(panel.shown(x, y) == display_turn::rgb565(frame.px[size_t(y) * width + x]));
 }
 }
 
 int main() {
     Panel panel;
-    std::vector<uint32_t> buffer(size_t(width) * height, 0);
+    std::vector<uint16_t> buffer(size_t(width) * height, 0);
+    // RGB565 cut as the kernel's XRGB8888 conversion cuts it
+    assert(display_turn::rgb565(0xffffffff) == 0xffff && display_turn::rgb565(0xff0000) == 0xf800);
+    assert(display_turn::rgb565(0x00ff00) == 0x07e0 && display_turn::rgb565(0x0000ff) == 0x001f && display_turn::rgb565(0x070307) == 0);
     Frame was;
     srand(7);
     for (auto& p : was.px) p = 0xff000000u | uint32_t(rand() & 0xffffff);

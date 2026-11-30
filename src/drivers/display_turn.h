@@ -52,13 +52,18 @@ inline std::vector<Part> parts(const std::vector<display_damage::Rect>& rects, i
     return first;
 }
 
+// An ARGB pixel as the panel takes it, RGB565, cut as the kernel's own
+// XRGB8888 conversion cuts it. A 16 bpp buffer is sent as it is: no
+// conversion in the kernel, half the bytes read from its uncached memory.
+inline uint16_t rgb565(uint32_t p) { return uint16_t(((p & 0xf80000) >> 8) | ((p & 0xfc00) >> 5) | ((p & 0xf8) >> 3)); }
+
 // The part's pixels from `frame` (the screen, width x height, a row after
-// another) into `buffer` (`pitch` pixels a row), turned, and the clip that
-// pushes them.
-inline Clip stage(const Part& p, const uint32_t* frame, uint32_t* buffer, size_t pitch) {
+// another, ARGB) into `buffer` (RGB565, `pitch` pixels a row), turned, and
+// the clip that pushes them.
+inline Clip stage(const Part& p, const uint32_t* frame, uint16_t* buffer, size_t pitch) {
     for (int x = p.x0; x <= p.x1; ++x) {
-        uint32_t* line = buffer + size_t(row(p.mode, x)) * pitch;
-        for (int y = p.y0; y <= p.y1; ++y) line[y] = frame[size_t(y) * width + x];
+        uint16_t* line = buffer + size_t(row(p.mode, x)) * pitch;
+        for (int y = p.y0; y <= p.y1; ++y) line[y] = rgb565(frame[size_t(y) * width + x]);
     }
     int a = row(p.mode, p.x0), b = row(p.mode, p.x1);
     return {p.y0, std::min(a, b), p.y1 + 1, std::max(a, b) + 1};

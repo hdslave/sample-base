@@ -70,10 +70,11 @@ Display::Display() {
         active_crtc = crtc; connector_id = connector->connector_id;
         previous = drmModeGetCrtc(fd, crtc);
         drm_mode_create_dumb create {};
-        create.width = mode.hdisplay; create.height = mode.vdisplay; create.bpp = 32;
+        // RGB565, the panel's own format (display_turn::rgb565): the driver sends it as it is.
+        create.width = mode.hdisplay; create.height = mode.vdisplay; create.bpp = 16;
         check(drmIoctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &create) == 0, "Allocate screen buffer");
         handle = create.handle; pitch = create.pitch; bytes = create.size;
-        check(drmModeAddFB(fd, mode.hdisplay, mode.vdisplay, 24, 32, pitch, handle, &framebuffer) == 0, "Register screen buffer");
+        check(drmModeAddFB(fd, mode.hdisplay, mode.vdisplay, 16, 16, pitch, handle, &framebuffer) == 0, "Register screen buffer");
         drm_mode_map_dumb map {}; map.handle = handle;
         check(drmIoctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &map) == 0, "Map screen buffer");
         pixels = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, map.offset);
@@ -156,7 +157,7 @@ void Display::push() {
                 count = clips = 0;
                 break;
             }
-            auto at = display_turn::stage(part, pending.data(), static_cast<uint32_t*>(pixels), pitch / 4);
+            auto at = display_turn::stage(part, pending.data(), static_cast<uint16_t*>(pixels), pitch / 2);
             drmModeClip clip {uint16_t(at.x1), uint16_t(at.y1), uint16_t(at.x2), uint16_t(at.y2)};
             check(drmModeDirtyFB(fd, framebuffer, &clip, 1) == 0, "Flush screen");
             count += uint64_t(part.x1 - part.x0 + 1) * uint64_t(part.y1 - part.y0 + 1);
@@ -170,12 +171,14 @@ void Display::push() {
         // Portrait (the panel's own driver): the screen's column x is the buffer's row x, its row y the column y.
         if (portrait)
             for (int x = rect.x0; x <= rect.x1; ++x) {
-                auto* row = reinterpret_cast<uint32_t*>(static_cast<char*>(pixels) + size_t(x) * pitch);
-                for (int y = rect.y0; y <= rect.y1; ++y) row[y] = pending[size_t(y) * width + x];
+                auto* row = reinterpret_cast<uint16_t*>(static_cast<char*>(pixels) + size_t(x) * pitch);
+                for (int y = rect.y0; y <= rect.y1; ++y) row[y] = display_turn::rgb565(pending[size_t(y) * width + x]);
             }
         else
-            for (int y = rect.y0; y <= rect.y1; ++y)
-                memcpy(static_cast<char*>(pixels) + size_t(y) * pitch + size_t(rect.x0) * 4, pending.data() + y * width + rect.x0, span);
+            for (int y = rect.y0; y <= rect.y1; ++y) {
+                auto* row = reinterpret_cast<uint16_t*>(static_cast<char*>(pixels) + size_t(y) * pitch);
+                for (int x = rect.x0; x <= rect.x1; ++x) row[x] = display_turn::rgb565(pending[size_t(y) * width + x]);
+            }
         drmModeClip clip = portrait ? drmModeClip {uint16_t(rect.y0), uint16_t(rect.x0), uint16_t(rect.y1 + 1), uint16_t(rect.x1 + 1)}
                                     : drmModeClip {uint16_t(rect.x0), uint16_t(rect.y0), uint16_t(rect.x1 + 1), uint16_t(rect.y1 + 1)};
         check(drmModeDirtyFB(fd, framebuffer, &clip, 1) == 0, "Flush screen");
