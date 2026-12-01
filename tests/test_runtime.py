@@ -85,6 +85,12 @@ class RuntimeTests(unittest.TestCase):
             compile_fixture(binary, "tests/usb_gadget.cpp", "src/drivers/usb_gadget.cpp")
             subprocess.run([str(binary), temp], check=True, timeout=10)
 
+    def test_usb_network_machine_id(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "usb-network"
+            compile_fixture(binary, "tests/usb_network.cpp", "src/drivers/usb_network.cpp", extra=("-lsystemd",))
+            subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_screen_mirror_picture_scaled_centred_and_yuyv(self):
         with tempfile.TemporaryDirectory() as temp:
             binary = Path(temp) / "mirror-frame"

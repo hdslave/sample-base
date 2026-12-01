@@ -8,6 +8,7 @@
 #include "drivers/screen_mirror.h"
 #include "drivers/usb_audio.h"
 #include "drivers/usb_gadget.h"
+#include "drivers/usb_network.h"
 #include "runtime/control_socket.h"
 #include "runtime/controller.h"
 #include "runtime/reports.h"
@@ -71,6 +72,10 @@ int run_app(App& app, const Options& options) {
     std::unique_ptr<Display> display;
     juce::Typeface::Ptr prompt_font;
     if (!options.headless) { prompt_font = load_typeface(); display = std::make_unique<Display>(); }
+    // Before the gadget's rebind below, which makes networkd configure usb0 again.
+    std::string network_error, network = keep_usb_network(network_error);
+    if (!network.empty() || !network_error.empty())
+        std::cout << "USB network: " << (network_error.empty() ? network : network_error) << std::endl;
     // Before anything opens audio or MIDI: the gadget's rebind replaces its cards.
     if (options.usb_output == "auto" && options.usb_stems)
         std::cout << "USB-C audio: " << describe(widen_uac2_playback(UsbAudioOutput::channels)) << std::endl;
