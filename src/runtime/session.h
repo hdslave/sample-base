@@ -77,12 +77,16 @@ struct Session {
     // Screen Mirror (drivers/screen_mirror.h), written by the screen thread:
     // a MirrorState, the picture size and rate offered, whether it is JPEG, whether a
     // JPEG size fell back to 640 x 480 YUYV (no encoder), whether a change the
-    // app asked for waits (a computer shows the camera) and the pictures sent.
+    // app asked for waits (a computer shows the camera) and the pictures sent;
+    // whether it goes over the USB-C network instead (no webcam on this
+    // kernel: drivers/mirror_stream.h), its port and the streams watched.
     struct Mirror {
         std::atomic<uint8_t> state {0};
         std::atomic<uint16_t> width {0}, height {0}, fps {0};
         std::atomic<bool> mjpeg {false}, fallback {false}, held {false};
         std::atomic<uint64_t> frames {0}, late {0}, bad {0}; // late: ticks with no picture sent; bad: pictures dropped
+        std::atomic<bool> network {false};
+        std::atomic<uint16_t> port {0}, viewers {0};
     } mirror;
     std::mutex prompt_lock;
     std::string prompt;

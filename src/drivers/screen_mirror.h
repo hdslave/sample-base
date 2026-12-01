@@ -35,6 +35,12 @@ namespace juce { class Image; }
 // picture stand still and the new process sends again (kernel/uvc replays
 // STREAMON to it). install/restore-stock.sh takes the webcam out for the
 // stock app unless a computer was showing it.
+//
+// On a kernel that takes no module from the binary (firmware 1.4: LoadPin,
+// kernel_module::pinned()) there is no webcam: the same mode serves the
+// screen over the USB-C network instead, as an MJPEG stream made by the CPU
+// (drivers/mirror_stream.h); status().network says so.
+class MirrorStream;
 struct ScreenMirrorMode {
     bool on = false;
     unsigned width = 1280, height = 960;
@@ -58,9 +64,13 @@ struct ScreenMirrorStatus {
     MirrorFormat format;    // what the computer is offered
     bool fallback = false;  // a JPEG size was asked for and no encoder came up: the largest YUYV that fits instead
     bool held = false;      // the app asked for a change (off, another size) that waits: a computer shows the camera
-    uint64_t frames = 0;    // pictures sent since start
+    uint64_t frames = 0;    // pictures sent since start (network: pictures made)
     uint64_t late = 0;      // ticks with no picture sent: every buffer still with the computer, or this thread busy
+                            // (network: pictures a slow viewer skipped)
     uint64_t bad = 0;       // pictures the kernel marked bad (a request missed its microframe; the computer drops them)
+    bool network = false;   // over the USB-C network instead (drivers/mirror_stream.h): no webcam on this kernel
+    unsigned viewers = 0;   // network: streams being watched
+    uint16_t port = 0;      // network: the HTTP port, while it listens
     std::string error;
 };
 
@@ -90,5 +100,6 @@ public:
 
 private:
     struct Worker;
-    std::unique_ptr<Worker> worker;
+    std::unique_ptr<Worker> worker;       // the webcam
+    std::unique_ptr<MirrorStream> stream; // or the network stream, when the kernel takes no module
 };

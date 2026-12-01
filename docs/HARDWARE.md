@@ -25,7 +25,7 @@ both.
 | --- | --- |
 | SSH | **Developer Mode** starts the stock `sshd` on port 22. `/data/ssh/sshd_config.d/allow-access.conf` lets root in with no key or password (`AuthenticationMethods none`). |
 | Card autorun | The salted `autorun.check` is gone: a signed autorun is now inMusic's `autorun/*.scriptpkg` (`az01-signed-fs`). With Developer Mode on, the stock app (`ScriptRunner`) looks for `autorun.sh` at the top of each drive, asks *The drive … contains an autorun script. Do you want to run it now?*, and on Yes runs `systemd-run --wait --collect --unit autorun-sh --setenv AZ0X_SCRIPT_SRCDIR=<dir> /bin/sh <drive>/autorun.sh` with an empty environment. It asks each time it starts with the card in. [install/top-autorun.sh](../install/top-autorun.sh) is that file: it runs `autorun/autorun.sh`, as 1.3.0.12 does. |
-| Kernel modules | LoadPin enforces (`CONFIG_SECURITY_LOADPIN_ENFORCE`, verity root): modules load only from the read-only root file system. `finit_module` from memory is refused (`LoadPin: kernel-module denied obj="/memfd:sample_base_panel"`), so the base's panel driver, webcam function and JPEG switch (`kernel/`) do not load. The panel stays on `st7796s`; `Display` turns it back to portrait through the driver's debugfs `command` node instead (Display row below). Screen Mirror reports `failed`. The binary carries a build of each for this kernel too (`-6.18.ko`, vermagic `6.18.59-imb-2026-10-26-rt9 SMP preempt_rt aarch64`) and loads the one whose vermagic names the running kernel (`kernel_module::load`); they are refused the same way until LoadPin is off. `CONFIG_MODULE_UNLOAD` is not set, so a loaded module stays until the MPC restarts. |
+| Kernel modules | LoadPin enforces (`CONFIG_SECURITY_LOADPIN_ENFORCE`, verity root): modules load only from the read-only root file system. `finit_module` from memory is refused (`LoadPin: kernel-module denied obj="/memfd:sample_base_panel"`), so the base's panel driver, webcam function and JPEG switch (`kernel/`) do not load. The panel stays on `st7796s`; `Display` turns it back to portrait through the driver's debugfs `command` node instead (Display row below). Screen Mirror serves the screen over the USB-C network instead (`/proc/sys/kernel/loadpin/enforce` reads 1: `kernel_module::pinned()`; see Screen Mirror over the network). The binary carries a build of each for this kernel too (`-6.18.ko`, vermagic `6.18.59-imb-2026-10-26-rt9 SMP preempt_rt aarch64`) and loads the one whose vermagic names the running kernel (`kernel_module::load`); they are refused the same way until LoadPin is off. `CONFIG_MODULE_UNLOAD` is not set, so a loaded module stays until the MPC restarts. |
 | USB webcam | `CONFIG_USB_CONFIGFS_F_UVC` is not set: no `uvc` gadget function exists to fall back on. |
 | Audio rate | The sound card's `simple-audio-card,cpu` has `system-clock-frequency = 22579200` with `mclk-fs = 512`; the kernel's simple-card then holds every stream at 22579200 / 512 = 44100 Hz. 48 and 96 kHz are refused (`Set 48000 Hz: Invalid argument`) and the runtime opens 44.1 kHz. |
 | Gadget | Same `ac50` gadget (`uac2.audio`, `ncm.network`, `midi.midi`); widening for stems works. |
@@ -679,6 +679,47 @@ request of the computer's (`delayed_status`, so composite has nothing to
 warn about), and a process that leaves while the computer waits on it
 answers first. A webcam an earlier run left is taken as it is
 (`gadget_mirror_format()`), so a restart with the same size never rebinds.
+
+### Screen Mirror over the network (firmware 1.4)
+
+Firmware 1.4 leaves no way to a webcam (checked 2026-12-01 on 1.4.0.8 and
+in its 6.18 source): the kernel has no UVC function
+(`CONFIG_USB_CONFIGFS_F_UVC` is not set), LoadPin refuses the base's own
+module, FunctionFS (built in) takes class-specific descriptors only for
+HID, CCID and DFU and refuses the CS_INTERFACE (0x24) ones every UVC camera
+needs (`ffs_do_single_desc()`), raw gadget and gadgetfs are not built, and
+the VEPU node (`video-codec@fdee0000`) is `disabled`, so `hantro-vpu.ko`
+on the root file system has no encoder to bind.
+
+So when `/proc/sys/kernel/loadpin/enforce` reads 1, `ScreenMirror` serves
+the screen over the USB-C network instead (`drivers/mirror_stream.h`), on
+port 8090 of every address: `/` a page that shows the stream to fill the
+window (`image-rendering: pixelated`), `/stream.mjpg` the stream
+(`multipart/x-mixed-replace; boundary=screen`, one JPEG a part),
+`/screen.jpg` one picture. Hosts other than an IP address, localhost or a
+`.local` name get 421; four streams at once, a fifth gets 503. The same
+mode applies: size, at most its rate, off. Nothing is rebound.
+
+The JPEGs are made by the CPU (`drivers/screen_jpeg.h`): baseline, the
+example tables of T.81 Annex K at quality 90, 4:2:0 at an even scale (each
+colour sample inside one screen pixel) and 4:4:4 at an odd one, and a
+restart marker after every MCU, so each MCU's bytes stand alone and one
+whose screen pixels did not change keeps its bytes from the last picture.
+A one-colour 8 x 8 block is coded from its DC alone. Measured on the MPC
+(A55 at 1.8 GHz, the playing screen of Sample TRIM, 2026-12-01):
+
+| Size | JUCE's jpeglib, whole picture | Whole picture | A play head (100 rows of one column) |
+| --- | --- | --- | --- |
+| 320 x 240 | 6.7 ms | 6.6 ms | 0.47 ms (13 MCUs) |
+| 640 x 480 | 22 ms | 12.2 ms | 0.58 ms (13 MCUs) |
+| 1280 x 720 | | 44.5 ms | 1.52 ms (76 MCUs) |
+| 1280 x 960 | | 36.5 ms | 0.87 ms (25 MCUs) |
+
+Pictures are made only while a stream or `/screen.jpg` is open, only when
+the screen changed, and at most once a frame of the asked rate. A viewer
+still sending one picture gets the newest after it, never a queue
+(`mirror_late=` counts pictures skipped). The thread runs at nice 10. The
+status line says `mirror_size=<w>x<h>-network` and `mirror_viewers=`.
 
 ## File Sharing (the card as a network drive)
 
