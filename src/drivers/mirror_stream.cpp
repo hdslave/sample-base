@@ -41,25 +41,53 @@ constexpr unsigned sockets_max = 16; // viewers, pictures and pages being asked 
 const char boundary[] = "screen";
 
 const char page[] = R"(<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Screen Mirror</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
 img{display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
-p{position:fixed;left:12px;bottom:10px;margin:0;font:13px/1.4 system-ui,sans-serif;color:#999;transition:opacity .4s}
-body.still p{opacity:0}
+#obs{position:fixed;left:16px;bottom:16px;max-width:calc(100% - 32px);box-sizing:border-box;padding:14px 16px;border-radius:10px;
+background:rgba(23,20,31,.92);color:#ddd;font:14px/1.45 system-ui,-apple-system,sans-serif;transition:opacity .4s}
+#obs h1{margin:0 0 6px;font-size:14px;font-weight:600;color:#fff}
+#obs ol{margin:0 0 10px;padding-left:20px}
+#copy{display:flex;gap:12px;align-items:center;width:100%;padding:8px 10px;border:1px solid #3a3446;border-radius:8px;
+background:#221e2c;color:#fff;font:13px ui-monospace,Menlo,monospace;cursor:pointer;text-align:left}
+#copy b{margin-left:auto;font:600 13px system-ui,sans-serif;color:#46d9b0}
+body.still #obs{opacity:0;pointer-events:none}
 </style></head>
 <body><img id="screen" alt="">
-<p>For OBS (Media Source, Local File off) or VLC: <span id="address"></span></p>
+<div id="obs"><h1>Show it in OBS</h1>
+<ol><li>Sources, +, Media Source</li><li>Turn off Local File</li><li>Copy the address below and paste it into Input</li>
+<li>For sharp pixels: right-click the source, Scale Filtering, Point</li></ol>
+<button id="copy" type="button"><span id="address"></span><b id="said">Copy</b></button></div>
 <script>
 const screen = document.getElementById('screen'), address = location.origin + '/stream.mjpg';
+const said = document.getElementById('said');
 document.getElementById('address').textContent = address;
 function start() { screen.src = address + '?' + Date.now(); }
 screen.onerror = () => setTimeout(start, 1000);
 start();
+function copied(ok) {
+  said.textContent = ok ? 'Copied' : (/Mac/.test(navigator.platform) ? 'Press \u2318C' : 'Press Ctrl+C');
+  setTimeout(() => said.textContent = 'Copy', 2000);
+}
+// A plain http page has no navigator.clipboard (not a secure context): a hidden field and the copy command
+// instead, or the address selected for the keyboard when that is refused too.
+document.getElementById('copy').onclick = () => {
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(address).then(() => copied(true), () => copied(false)); return; }
+  const field = document.createElement('textarea');
+  field.value = address; field.readOnly = true; field.style.position = 'fixed'; field.style.opacity = '0';
+  document.body.appendChild(field); field.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  field.remove();
+  if (!ok) { const range = document.createRange(); range.selectNodeContents(document.getElementById('address')); getSelection().removeAllRanges(); getSelection().addRange(range); }
+  copied(ok);
+};
+// The steps leave the picture once the mouse rests (an OBS Browser Source of this page shows the screen alone).
 let quiet;
-function woke() { document.body.classList.remove('still'); clearTimeout(quiet); quiet = setTimeout(() => document.body.classList.add('still'), 3000); }
-addEventListener('mousemove', woke);
+function woke() { document.body.classList.remove('still'); clearTimeout(quiet); quiet = setTimeout(() => document.body.classList.add('still'), 6000); }
+addEventListener('mousemove', woke); addEventListener('keydown', woke);
 woke();
 </script></body></html>
 )";

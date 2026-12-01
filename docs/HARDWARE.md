@@ -694,7 +694,11 @@ on the root file system has no encoder to bind.
 So when `/proc/sys/kernel/loadpin/enforce` reads 1, `ScreenMirror` serves
 the screen over the USB-C network instead (`drivers/mirror_stream.h`), on
 port 8090 of every address: `/` a page that shows the stream to fill the
-window (`image-rendering: pixelated`), `/stream.mjpg` the stream
+window (`image-rendering: pixelated`), with the steps for OBS and the
+stream's address to copy with a click (the page is not a secure context, so
+no `navigator.clipboard`: a hidden field and `document.execCommand('copy')`,
+checked to reach the Mac's clipboard in Chrome; hidden once the mouse rests
+6 s), `/stream.mjpg` the stream
 (`multipart/x-mixed-replace; boundary=screen`, one JPEG a part),
 `/screen.jpg` one picture. Hosts other than an IP address, localhost or a
 `.local` name get 421; four streams at once, a fifth gets 503. The same

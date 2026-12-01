@@ -13,7 +13,8 @@
 // Source) or VLC on the computer joined by USB-C (192.168.155.1, or the
 // app's .local name), at `port`:
 //
-//   /             a page showing the stream to fill the window, pixels square and sharp
+//   /             a page showing the stream to fill the window, pixels square and sharp, with the steps for
+//                 OBS and the stream's address to copy (until the mouse rests)
 //   /stream.mjpg  the stream: multipart/x-mixed-replace, one JPEG a part
 //   /screen.jpg   one picture
 //
