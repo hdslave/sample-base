@@ -31,6 +31,10 @@ int main() {
                         SurfaceButton::SampleRecord, SurfaceButton::SeqRecord})
         assert(button_light_supported(button, ButtonLight::Bright) && !button_light_supported(button, ButtonLight::RedDim));
     assert(button_light_supported(SurfaceButton::TapTempo, ButtonLight::RedDim));
+    // 6, stock's red for an open Shift page, on white/red buttons only; 5 is no light.
+    assert(button_light_supported(SurfaceButton::Seq, ButtonLight::RedFull) && !button_light_supported(SurfaceButton::Stop, ButtonLight::RedFull));
+    assert(!button_light_supported(SurfaceButton::Seq, ButtonLight(5)));
+    assert(bytes(surface_cc_packet(surface_buttons[size_t(SurfaceButton::Seq)].number, uint8_t(ButtonLight::RedFull))) == std::vector<uint8_t>({0xb0,7,6}));
 
     SurfaceLights lights;
     std::vector<std::vector<uint8_t>> wire;
@@ -99,8 +103,9 @@ int main() {
         low.rest(true);
         low.button(SurfaceButton::Play, ButtonLight::Bright); low.button(SurfaceButton::Mute, ButtonLight::RedBright);
         low.button(SurfaceButton::Stop, ButtonLight::Dim); low.button(SurfaceButton::Erase, ButtonLight::Off);
+        low.button(SurfaceButton::Seq, ButtonLight::RedFull); // upstream's open-Shift-page red rests at red dim too
         sent.clear();
-        assert(low.update(out, 64) == 4);
+        assert(low.update(out, 64) == 5);
         for (const auto& message : sent) {
             uint8_t value = message[2];
             assert(value == uint8_t(ButtonLight::Dim) || value == uint8_t(ButtonLight::RedDim) || value == uint8_t(ButtonLight::Off));

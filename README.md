@@ -282,7 +282,12 @@ hooks, their threads and how to wire in an app.
   offers the screen to a computer as a USB webcam at 30 or 60 fps, always
   scaled by a whole number, 320 × 240 to 1280 × 960: uncompressed where USB
   has room, else made JPEG by the RK3566's own encoder, sent from a steady
-  buffer; an app turns it on with `App::screen_mirror()`.
+  buffer; an app turns it on with `App::screen_mirror()`. On a kernel that
+  takes no module from the binary (firmware 1.4) the same mode serves the
+  screen over the USB-C network as an MJPEG stream on port 8090
+  ([src/drivers/mirror_stream.h](src/drivers/mirror_stream.h)), its JPEGs
+  made by the CPU a changed block at a time
+  ([src/drivers/screen_jpeg.h](src/drivers/screen_jpeg.h)).
 - **File Sharing** ([src/drivers/file_share.h](src/drivers/file_share.h))
   makes the SD card a network drive (SMB 2 and 3) for the computer on the
   USB-C network while the card stays the MPC's: the kernel's own SMB server

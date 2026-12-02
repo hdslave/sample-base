@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 #include "drivers/kernel_module.h"
 #include <cassert>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 using kernel_module::Image;
 
@@ -53,5 +55,16 @@ int main(int argc, char** argv) {
         const std::string bytes = read(root + "/" + path);
         assert(kernel_module::built_for(image_of(bytes)) == release);
     }
+
+    // LoadPin: modules from the binary refused only while it enforces; a kernel without it has no file.
+    char pin[] = "/tmp/sample-base-loadpin-XXXXXX";
+    int fd = mkstemp(pin);
+    assert(fd >= 0 && write(fd, "1\n", 2) == 2);
+    close(fd);
+    assert(kernel_module::pinned(pin));
+    std::ofstream(pin) << "0\n";
+    assert(!kernel_module::pinned(pin));
+    unlink(pin);
+    assert(!kernel_module::pinned(pin));
     return 0;
 }

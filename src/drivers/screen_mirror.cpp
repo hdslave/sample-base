@@ -4,6 +4,7 @@
 #include "drivers/jpeg_encoder.h"
 #include "drivers/kernel_module.h"
 #include "drivers/mirror_frame.h"
+#include "drivers/mirror_stream.h"
 #include <juce_graphics/juce_graphics.h>
 #include <fcntl.h>
 #include <linux/usb/ch9.h>
@@ -565,20 +566,30 @@ struct ScreenMirror::Worker {
     }
 };
 
-ScreenMirror::ScreenMirror(const ScreenMirrorMode& initial) : worker(std::make_unique<Worker>(initial)) {}
+ScreenMirror::ScreenMirror(const ScreenMirrorMode& initial) {
+    if (kernel_module::pinned()) stream = std::make_unique<MirrorStream>(initial);
+    else worker = std::make_unique<Worker>(initial);
+}
 ScreenMirror::~ScreenMirror() = default;
 
 void ScreenMirror::set_mode(const ScreenMirrorMode& mode) {
+    if (stream) return stream->set_mode(mode);
     std::lock_guard<std::mutex> guard(worker->lock);
     if (mode.on && (mode != worker->wanted || !worker->taking.load())) worker->need_frame.store(true);
     worker->wanted = mode;
     worker->taking.store(mode.on);
 }
 
-bool ScreenMirror::wants_frame() const { return worker->need_frame.load(); }
+bool ScreenMirror::wants_frame() const { return stream ? stream->wants_frame() : worker->need_frame.load(); }
 
 void ScreenMirror::offer(const juce::Image& image) {
-    if (!worker->taking.load() || image.getWidth() != int(mirror_frame::screen_width) || image.getHeight() != int(mirror_frame::screen_height)) return;
+    if (image.getWidth() != int(mirror_frame::screen_width) || image.getHeight() != int(mirror_frame::screen_height)) return;
+    if (stream) {
+        juce::Image::BitmapData bitmap(image, juce::Image::BitmapData::readOnly);
+        if (bitmap.pixelStride == 4) stream->offer(bitmap.data, size_t(bitmap.lineStride));
+        return;
+    }
+    if (!worker->taking.load()) return;
     juce::Image::BitmapData bitmap(image, juce::Image::BitmapData::readOnly);
     if (bitmap.pixelStride != 4) return;
     std::lock_guard<std::mutex> guard(worker->lock);
@@ -591,6 +602,7 @@ void ScreenMirror::offer(const juce::Image& image) {
 }
 
 ScreenMirrorStatus ScreenMirror::status() const {
+    if (stream) return stream->status();
     std::lock_guard<std::mutex> guard(worker->status_lock);
     return worker->shown;
 }

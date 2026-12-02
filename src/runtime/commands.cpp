@@ -118,7 +118,7 @@ std::string Controller::mixer_set_command(const std::string& argument) {
 }
 
 // led pad 1-16 R G B | led fader R G B | led bank A-H on|off |
-// led button NAME off|dim|bright|red-dim|red-bright | led meter L|R 0-31 | led off
+// led button NAME off|dim|bright|red-dim|red-bright|red-full | led meter L|R 0-31 | led off
 // A light the app also drives changes back on its next frame.
 std::string Controller::led(const std::string& text) {
     std::istringstream fields(text); std::string target, name, extra;
@@ -129,7 +129,7 @@ std::string Controller::led(const std::string& text) {
         rgb = {uint8_t(r), uint8_t(g), uint8_t(b)}; return true;
     };
     auto done = [&](bool ok) { return ok && !(fields >> extra) ? "OK lights updated" : "ERR use led pad 1-16 R G B, led fader R G B, "
-        "led bank A-H on|off, led button NAME off|dim|bright|red-dim|red-bright, led meter L|R 0-31 or led off; colours are 0-127"; };
+        "led bank A-H on|off, led button NAME off|dim|bright|red-dim|red-bright|red-full, led meter L|R 0-31 or led off; colours are 0-127"; };
     Rgb rgb;
     if (target == "off") { lights.all_off(); return done(true); }
     if (target == "fader") return done(colour(rgb) && lights.fader(rgb));
@@ -146,7 +146,7 @@ std::string Controller::led(const std::string& text) {
     }
     if (target != "button") return done(false);
     std::string level; fields >> level;
-    const char* levels[] {"off", "dim", "bright", "red-dim", "red-bright"};
+    const char* levels[] {"off", "dim", "bright", "red-dim", "red-bright", "-", "red-full"}; // by ButtonLight's value (5 unused)
     auto light = std::find(std::begin(levels), std::end(levels), level);
     // Button names match ignoring case and punctuation: "sample-select" is Sample Select.
     auto key = [](const std::string& text) {

@@ -29,6 +29,9 @@ Image pick(std::initializer_list<Image> images, const std::string& release);
 std::string running_release();
 // The module is in the kernel now (/sys/module/<name>, underscores).
 bool loaded(const std::string& name);
+// LoadPin enforces (firmware 1.4): the kernel takes modules only from the root
+// file system it booted from, so none held in the binary loads (EPERM).
+bool pinned(const std::string& enforce = "/proc/sys/kernel/loadpin/enforce");
 // Loads the module held in [begin, end) unless `name` is loaded already. A
 // weak symbol missing from the build (begin or end null) is a failure.
 bool load(const std::string& name, const unsigned char* begin, const unsigned char* end, std::string* error = nullptr);
