@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 #pragma once
 #include "drivers/audio.h"
+#include "drivers/display_canvas.h"
 #include "drivers/jacks.h"
 #include <algorithm>
 #include <atomic>
@@ -66,8 +67,13 @@ struct ScreenWake {
     }
 };
 
-// Every field is atomic or guarded by a lock. Comments name the writer.
+// Every field is atomic or guarded by a lock, except `canvas`, which run_app()
+// sets before any thread starts. Comments name the writer.
 struct Session {
+    // The image App::draw() paints and where the 320 x 240 screen sits in it
+    // (drivers/display_canvas.h): the display driver's; with --headless the
+    // screen alone.
+    DisplayCanvas canvas;
     std::atomic<bool> running {true}, failed {false}, screenshot {false};
     ScreenWake wake; // Any thread tells it; the screen thread sleeps on it.
     AudioStats audio; // Audio thread.
@@ -82,6 +88,8 @@ struct Session {
     std::atomic<uint32_t> last_midi {0};           // Status, key and value of the last surface message.
     std::atomic<uint32_t> last_input {0};          // pack_last_input(); the service thread writes the power key.
     std::atomic<unsigned> hardware_events {0}, external_events {0}, synthetic_events {0}, clocks {0};
+    std::atomic<unsigned> gamepad_events {0}; // Gamepad keys and sticks (surface/gamepad.h), hardware_events too
+    std::atomic<unsigned> move_events {0};    // Ableton Move's controls (surface/move_surface.h), hardware_events too
     std::atomic<unsigned> midi_send_errors {0};
     // Any thread, the audio thread too: the MIDI thread runs a pass now,
     // App::midi_output() among it, instead of at its next wake-up, so a

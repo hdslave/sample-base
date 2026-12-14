@@ -21,6 +21,11 @@
 //   right. Five LEDs each, green, green, green, yellow, red from the bottom;
 //   the value is a mask, bit 0 the bottom LED (2 lit only the second, 3 the
 //   bottom two). Stock also clears CC 85 and 86; nothing showed for them.
+// SYNC OUT (the CV clock jack): channel-16 CC 0 and CC 1, both 127 for high and both 0 for low; CC 1 drives the
+//   tip about 5 ms later, the ring stays at 0. Stock 1.3.0.12 with CV/Sync Out on clocks the jack with them: high at
+//   Play, then low and high again each beat, half a beat each, low at Stop (every change reached the tip). Stock
+//   1.4.0.8 only sends them at Play and Stop, a run gate. Neither touches the SoC's CV_SEL, CVCLK_RST, CV_CLK_IN or
+//   CV_CLK_OUT lines (docs/HARDWARE.md).
 struct Rgb { uint8_t r = 0, g = 0, b = 0; };
 constexpr unsigned surface_pad_lights = 16, surface_fader_light = 16, surface_rgb_lights = 17;
 constexpr unsigned surface_bank_lights = 8;
@@ -28,6 +33,7 @@ constexpr uint8_t surface_bank_light_cc = 57; // A; H is 64
 constexpr unsigned surface_meter_lights = 2, surface_meter_segments = 5;
 constexpr uint8_t surface_meter_cc = 83; // left; right is 84
 constexpr uint8_t surface_meter_all = (1u << surface_meter_segments) - 1;
+constexpr uint8_t surface_sync_channel = 15, surface_sync_ccs[] {0, 1};
 
 enum class ButtonLightKind : uint8_t { None, White, WhiteRed, Red, Green };
 // Values 1 and 2 are the button's own colour, dim and full. Only white/red
@@ -74,6 +80,12 @@ inline MidiPacket surface_rgb_packet(unsigned index, Rgb colour) {
     return packet;
 }
 
+inline MidiPacket surface_sync_packet(uint8_t cc, bool on) {
+    MidiPacket packet; packet.size = 3;
+    packet.bytes[0] = 0xb0 | surface_sync_channel; packet.bytes[1] = cc; packet.bytes[2] = on ? 127 : 0;
+    return packet;
+}
+
 // Requested LED state. Any thread may request changes (last write wins); one
 // thread calls update() to send what changed. Nothing is sent for a light the
 // application has never set, so the stock app's last state stays untouched
@@ -85,6 +97,7 @@ public:
         for (auto& light : banks) light.store(unset_light, std::memory_order_relaxed);
         for (auto& light : meters) light.store(unset_light, std::memory_order_relaxed);
         for (auto& light : colours) light.store(unset_rgb, std::memory_order_relaxed);
+        sync.store(unset_light, std::memory_order_relaxed);
         sent_buttons.fill(unset_light); sent_banks.fill(unset_light); sent_meters.fill(unset_light); sent_colours.fill(unset_rgb);
     }
     SurfaceLights(const SurfaceLights&) = delete;
@@ -113,6 +126,8 @@ public:
     // channel it had, so a dimmed pad never goes dark or changes hue to black.
     void scale(unsigned percent) { share.store(uint8_t(percent > 100 ? 100 : percent), std::memory_order_relaxed); }
     void rest(bool on) { resting.store(on, std::memory_order_relaxed); }
+    // SYNC OUT's level: the surface's channel-16 CC 0 and CC 1 drive the jack's tip.
+    void sync_out(bool on) { sync.store(on ? 1 : 0, std::memory_order_relaxed); }
     void all_off() {
         for (unsigned n = 0; n < surface_rgb_lights; ++n) rgb(n, {});
         for (unsigned n = 0; n < surface_bank_lights; ++n) bank(n, false);
@@ -130,12 +145,20 @@ public:
             if (meters[n].load(std::memory_order_relaxed) != unset_light) meter(n, 0);
         for (unsigned n = 0; n < buttons.size(); ++n)
             if (buttons[n].load(std::memory_order_relaxed) != unset_light) button(SurfaceButton(n), ButtonLight::Off);
+        if (sync.load(std::memory_order_relaxed) != unset_light) sync_out(false);
     }
     // Sends up to `limit` changed lights through `send(const MidiPacket&)`,
     // which returns false when its queue is full; the rest wait for the next
     // call. Returns the number of messages sent.
     template <class Send> unsigned update(Send&& send, unsigned limit) {
         unsigned count = 0;
+        // SYNC OUT first: its pulses are timed (MidiOutput::sync), the lights can wait for the next call.
+        const uint8_t on = sync.load(std::memory_order_relaxed); // both CCs or, next time, both again
+        if (on != unset_light && on != sent_sync) {
+            if (count + 2 > limit) return count;
+            for (uint8_t cc : surface_sync_ccs) { if (!send(surface_sync_packet(cc, on))) return count; ++count; }
+            sent_sync = on;
+        }
         auto changed = [&](auto& wanted, auto& sent, auto unset, auto packet) {
             auto value = wanted.load(std::memory_order_relaxed);
             if (value == unset || value == sent) return true;
@@ -173,6 +196,8 @@ private:
     std::array<std::atomic<uint8_t>, surface_bank_lights> banks;
     std::array<std::atomic<uint8_t>, surface_meter_lights> meters;
     std::array<std::atomic<uint32_t>, surface_rgb_lights> colours;
+    std::atomic<uint8_t> sync;
+    uint8_t sent_sync = unset_light;
     std::array<uint8_t, size_t(SurfaceButton::Count)> sent_buttons;
     std::array<uint8_t, surface_bank_lights> sent_banks;
     std::array<uint8_t, surface_meter_lights> sent_meters;

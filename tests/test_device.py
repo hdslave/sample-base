@@ -516,6 +516,31 @@ class SdAutorunTests(unittest.TestCase):
             self.assertFalse((card / "autorun.sh").exists())
             self.assertNotIn(SD_MARKER, (card / "autorun/autorun.sh").read_text())
 
+    def test_card_named_with_a_space(self):
+        """The one folder under /media, whatever its name; none or two are refused; scp's path reaches the MPC's shell whole."""
+        with tempfile.TemporaryDirectory() as temp:
+            media = Path(temp) / "media"
+            media.mkdir()
+            device = self.local_device()
+            run = device.run
+            device.run = lambda command, **options: run(command.replace("/media", str(media)), **options)
+            with self.assertRaises(RuntimeError):
+                device.card()
+            (media / "MPC Sample").mkdir()
+            self.assertEqual(device.card(), str(media / "MPC Sample"))
+            (media / "USB").mkdir()
+            with self.assertRaises(RuntimeError):
+                device.card()
+            card = Path(temp) / "MPC Sample"
+            card.mkdir()
+            self.card_install(card, "1.4.0.7")
+            self.assertEqual((card / "autorun/sample-base/app").read_text(), "melodee\n")
+        device = Device()
+        device.host, device._port = "mpc", 22
+        with patch("subprocess.run") as ran:
+            device.copy("melodee", "/media/MPC Sample/autorun/sample-base/melodee")
+        self.assertEqual(ran.call_args.args[0][-1], "root@mpc:'/media/MPC Sample/autorun/sample-base/melodee'")
+
     def test_firmware_1_3_cards_get_no_top_autorun(self):
         with tempfile.TemporaryDirectory() as temp:
             card = Path(temp) / "card"

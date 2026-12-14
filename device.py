@@ -165,9 +165,9 @@ class Device:
         return result
 
     def copy(self, source, target):
-        """scp of a local file to a path on the MPC."""
+        """scp of a local file to a path on the MPC, quoted: scp -O gives it to the MPC's shell."""
         subprocess.run(["scp", "-O", "-q", *self.options(), "-P", str(self.port), str(source),
-                        "root@" + self.host + ":" + target], check=True)
+                        "root@" + self.host + ":" + shlex.quote(target)], check=True)
 
     def firmware(self):
         """The stock firmware's version, from STOCK_FIRMWARES."""
@@ -286,7 +286,8 @@ class Device:
 
     def card(self):
         """The SD card's folder: the one drive mounted under /media."""
-        found = self.run("ls -d /media/*/ 2>/dev/null", check=False).stdout.split()
+        # A line each, not a word each: a card's name may hold a space ("MPC Sample").
+        found = self.run("ls -d /media/*/ 2>/dev/null", check=False).stdout.splitlines()
         if len(found) != 1:
             raise RuntimeError("Expected one SD card in the MPC")
         return found[0].rstrip("/")

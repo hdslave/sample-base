@@ -98,8 +98,13 @@ int run_app(App& app, const Options& options) {
     // The format open now, before any thread starts: the service thread sets the USB-C gadget's rate from it
     // on its first pass, which may come before the audio thread's first block.
     session.audio.rate.store(audio->format().rate); session.audio.periods.store(audio->format().periods);
+    if (display) session.canvas = display->canvas(); // the image the app draws: the panel's (drivers/display_canvas.h)
     app.attach(session);
     AudioRoute route {app, usb_output};
+    // A device whose controls come in its audio cycle hands them to the app there (surface/move_surface.h move_now()).
+    move_now_route().context.store(&app, std::memory_order_relaxed);
+    move_now_route().hook.store([](void* context, const MoveInput& input) { static_cast<App*>(context)->move_now(input); },
+                                std::memory_order_release);
     if (options.usb_output != "off") usb_output.start(options.usb_output);
     auto deadline = options.seconds ? std::chrono::steady_clock::now() + std::chrono::seconds(options.seconds)
                                     : std::chrono::steady_clock::time_point::max();
@@ -139,7 +144,8 @@ int run_app(App& app, const Options& options) {
         using ScreenClock = std::chrono::steady_clock;
         constexpr std::chrono::microseconds fast_interval {16667}, settle_interval {50000}, idle_interval {100000}, hands_on {300000};
         constexpr unsigned settle_after = 3, idle_after = 8; // frames in a row that changed nothing
-        juce::Image image(juce::Image::ARGB, screen_width, screen_height, true);
+        const DisplayCanvas canvas = session.canvas; // the panel's image (the MPC's 320 x 240, or a larger device's)
+        juce::Image image(juce::Image::ARGB, canvas.width, canvas.height, true);
         uint32_t seen = session.wake.events.load();
         auto last_input = ScreenClock::now() - hands_on; // none yet
         unsigned still = 0;
@@ -153,8 +159,12 @@ int run_app(App& app, const Options& options) {
                     juce::Graphics g(image);
                     std::string prompt;
                     if (session.prompting.load()) { std::lock_guard<std::mutex> lock(session.prompt_lock); prompt = session.prompt; }
-                    if (!prompt.empty()) draw_prompt(g, prompt_font, prompt);
-                    else app.draw(g);
+                    if (!prompt.empty()) { // at the screen's place on a larger canvas
+                        if (!canvas.screen_only()) { g.fillAll(juce::Colours::black); g.addTransform(screen_transform(canvas)); }
+                        draw_prompt(g, prompt_font, prompt);
+                    } else {
+                        app.draw(g);
+                    }
                 }
                 auto drawn = ScreenClock::now();
                 changed = display->present(image);
@@ -189,6 +199,7 @@ int run_app(App& app, const Options& options) {
         throw;
     }
     session.running.store(false); audio_thread.join(); control_thread.join();
+    move_now_route().hook.store(nullptr, std::memory_order_release);
     // The codec powers down before the controller's mixer restores the speaker switch, so restoring it does
     // not start the speaker's amplifier for the moment before.
     audio.reset();

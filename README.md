@@ -304,6 +304,9 @@ The kernel is not rebuilt or replaced: what it lacks comes as modules under
 `kernel/` (the panel's driver, the USB webcam function, the JPEG encoder's
 switch), kept inside the binary and loaded from memory while an app runs.
 
+## Support
+`sample-base` is free and open source. If it helped you, consider [buying me a coffee](https://ko-fi.com/keremimo)
+
 ## Validation and licensing
 
 See [docs/VALIDATION.md](docs/VALIDATION.md) for checked behavior and hardware

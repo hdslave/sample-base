@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 #pragma once
+#include "drivers/display_canvas.h"
 #include <juce_graphics/juce_graphics.h>
 #include <atomic>
 #include <condition_variable>
@@ -40,6 +41,8 @@ public:
     ~Display();
     Display(const Display&) = delete;
     Display& operator=(const Display&) = delete;
+    // The image present() takes: the panel's 320 x 240, the screen alone (drivers/display_canvas.h).
+    DisplayCanvas canvas() const { return {}; }
     // Screen thread: queues `image` (ARGB, 320 x 240) for the panel. Blocks
     // only until the previous frame has gone out. Returns false, without
     // waiting, when `image` matches the last frame queued. Throws when a

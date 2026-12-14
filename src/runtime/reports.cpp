@@ -16,7 +16,7 @@ std::string status_line(const Session& session, const App& app, const UsbAudioOu
              "xruns=%u capture_xruns=%u clocks=%u screen_presented=%llu screen_pushed=%llu screen_pixels=%llu screen_clips=%llu screen_push_us=%u "
              "screen_max_push_us=%u screen_full_push_us=%u screen_draw_us=%u headphones=%d line_out=%d push_exit=%u usb_output=%s card_share=%s "
              "audio_rate=%u audio_periods=%u audio_latency_frames=%u audio_reopens=%u mirror=%s mirror_size=%ux%u%s mirror_fps=%u mirror_frames=%llu mirror_late=%llu mirror_bad=%llu mirror_held=%u mirror_viewers=%u "
-             "file_share=%s file_share_users=%u",
+             "file_share=%s file_share_users=%u gamepad_events=%u move_events=%u canvas=%dx%d@%d",
              static_cast<unsigned long long>(audio.frames.load()), static_cast<unsigned long long>(audio.sounding_blocks.load()),
              session.hardware_events.load(), session.external_events.load(), session.synthetic_events.load(), session.held.load(),
              session.last_pad.load() + 1, session.velocity.load(), session.last_midi.load(), double(audio.peak.load()),
@@ -33,7 +33,8 @@ std::string status_line(const Session& session, const App& app, const UsbAudioOu
              session.mirror.network.load() ? "-network" : session.mirror.mjpeg.load() ? "-mjpeg" : session.mirror.fallback.load() ? "-fallback" : "", unsigned(session.mirror.fps.load()),
              static_cast<unsigned long long>(session.mirror.frames.load()), static_cast<unsigned long long>(session.mirror.late.load()),
              static_cast<unsigned long long>(session.mirror.bad.load()), unsigned(session.mirror.held.load()), unsigned(session.mirror.viewers.load()),
-             file_share_state_names[std::min<size_t>(session.file_share.load(), 3)], unsigned(session.file_share_users.load()));
+             file_share_state_names[std::min<size_t>(session.file_share.load(), 3)], unsigned(session.file_share_users.load()),
+             session.gamepad_events.load(), session.move_events.load(), session.canvas.width, session.canvas.height, session.canvas.scale);
     auto fields = app.status();
     return fields.empty() ? std::string(reply) : std::string(reply) + ' ' + fields;
 }

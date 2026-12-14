@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 #include "drivers/platform.h"
+#include <cstdlib>
 #include <algorithm>
 #include <fstream>
 #include <iomanip>
@@ -296,6 +297,25 @@ std::vector<StorageSpace> Platform::storage() const {
             space.total_bytes = uint64_t(stat.f_blocks) * stat.f_frsize;
         }
         result.push_back(space);
+    }
+    // Folders a device names as its storage where it mounts none of its own (Ableton Move's user data):
+    // SAMPLE_BASE_STORAGE, paths separated by ':', each a space of its own on whatever holds it.
+    if (const char* extra = std::getenv("SAMPLE_BASE_STORAGE")) {
+        std::string list = extra;
+        for (size_t at = 0; at <= list.size();) {
+            size_t end = list.find(':', at);
+            if (end == std::string::npos) end = list.size();
+            const std::string path = list.substr(at, end - at);
+            at = end + 1;
+            if (path.empty() || path[0] != '/') continue;
+            StorageSpace space {"folder:" + path, path, "folder", false};
+            struct statvfs stat {};
+            if (statvfs(path.c_str(), &stat) != 0) continue;
+            space.free_bytes = uint64_t(stat.f_bavail) * stat.f_frsize;
+            space.total_bytes = uint64_t(stat.f_blocks) * stat.f_frsize;
+            space.read_only = (stat.f_flag & ST_RDONLY) != 0;
+            result.push_back(space);
+        }
     }
     return result;
 }

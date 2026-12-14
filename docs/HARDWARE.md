@@ -138,7 +138,7 @@ The kernel sources remain under their own upstream licences.
 | Backlight | PWM4, seven brightness indices, maximum index 6 | `Platform` discovers the actual sysfs range, validates explicit changes and restores its original brightness on normal exit |
 | Power | `mains-power`, ADC supply voltage, kernel power handling | `Platform` reads actual power-supply attributes; `SystemServices` observes logind sleep/shutdown notifications and requests a clean app exit |
 | SD/eMMC/removable storage | Kernel block devices and the existing `edisksd` service | Mounted paths, read-only status and free space; D-Bus volume metadata and explicit mount/unmount requests by service object path |
-| Sync input/output | GPIO lines named `CV_CLK_IN` / `CV_CLK_OUT` | Opt-in `ClockIo`: timestamped rising/falling input edges, loss counts and explicit output levels; kernel-owned lines are never taken over |
+| Sync input/output | SYNC OUT: the control surface, channel-16 CC 0 and CC 1 (stock 1.4.0.8). GPIO lines named `CV_CLK_IN` / `CV_CLK_OUT` | `MidiOutput::sync` sets the jack's level through `SurfaceLights::sync_out`, as stock 1.3.0.12 clocks it. Opt-in `ClockIo`: timestamped rising/falling input edges, loss counts and explicit output levels; kernel-owned lines are never taken over |
 | USB device connection | Existing USB device controller and gadget configuration | Read-only UDC connection state; the app preserves the existing USB networking/gadget setup |
 | SD card access | The gadget's configfs `mass_storage` function (`CONFIG_USB_CONFIGFS_MASS_STORAGE`) and `edisksd` | `CardShare` lends the removable card to a computer as a USB drive beside audio, MIDI and networking, and takes it back (see "SD card access") |
 | Thermal/network status | Kernel thermal zones and network interfaces | Read-only temperatures and interface state; no radio, network or thermal policy changes |
@@ -261,6 +261,10 @@ exact discovered port is currently available; use the actual address from
 your inventory. `surface` reports the last raw message, note, pressure and CC
 state. Measured button, knob, wheel and fader names are in `src/surface/controls.h`.
 
+`gamepad [press|hold|release] KEY` and `gamepad stick left|right X Y` hand
+the app a game controller's key or stick as if by hand (`App::gamepad()`,
+`src/surface/gamepad.h`), on any device; the MPC has no controller of its own.
+
 `surface-sync` asks the surface for the current main volume, K1–K3 and
 fader positions. `surface-log [SEQUENCE]` returns up to 256 retained surface packets newer
 than the sequence, oldest first, with receipt timestamps and a `next` cursor;
@@ -293,9 +297,33 @@ undocumented `CV_SEL` or `CVCLK_RST` mux/reset lines. Event timestamps are
 kernel monotonic nanoseconds. The service loop is not a musical clock
 scheduler, and output timing/electrical routing requires hardware validation.
 An app may drive the output from the MIDI thread (`MidiOutput::sync`, timed by
-its own schedule); `ClockIo` takes a short lock for that. Melodee (melodee-sample)
+its own schedule), which sets both this line and the surface's SYNC OUT CCs;
+`ClockIo` takes a short lock for that. Melodee (melodee-sample)
 drove its CV clock at up to 192 pulses a quarter this way; the jack's voltage
 has not been measured.
+
+Stock 1.4.0.8 does not drive the jack through these lines. Watched on the MPC
+(2026-12-04, CV/Sync Out on, the transport started and stopped; LD_PRELOAD
+hooks on every rawmidi, sequencer, `write()` and `/dev` open, and the four CV
+lines read as inputs with edge events): it never opens a GPIO chip, `/dev/mem`
+(absent on 1.4) or a PWM; `CV_SEL`, `CVCLK_RST`, `CV_CLK_IN` and `CV_CLK_OUT`
+have no edge while it plays; it sends no MIDI clock anywhere. What it does send,
+with CV/Sync Out on only, is channel-16 CC 0 and CC 1 to the control surface:
+both 127 as the transport starts, both 0 as it stops. CV/Sync Base and Division
+send nothing to the surface.
+
+Measured 2026-12-06 with SYNC OUT patched into Line In (tip to L, ring to R;
+`TRS Switch` 1, `Builtin Microphone Switch` 0, `Capture HPF` 0 on the I2S card):
+CC 1 drives the tip about 5 ms after the message, the ring stays at 0, CC 0
+shows nothing on its own. Stock 1.4.0.8 gives a run gate: high from Play to
+Stop. Stock 1.3.0.12 with CV/Sync Out on clocks the jack through the same CCs:
+both 127 at Play, then 0 and 127 in turn every half beat (one pulse a beat,
+half a beat high, 72 BPM: 833 ms), both 0 at Stop; all 14 changes in 5 s
+reached the tip. Its Base and Division settings did not change the rate.
+Faster changes are dropped: in probes with no app running, 6-45 of 21-129
+CC 1 pulses got through.
+`MidiOutput::sync` sets the level through `SurfaceLights::sync_out`, sent at
+once in that pass, and `release()` leaves the jack low on exit.
 
 `--audio-output NAME --audio-input NAME|off` selects another ALSA PCM. This
 base requires stereo S32 and 128-frame periods, at 44.1, 48 or 96 kHz with

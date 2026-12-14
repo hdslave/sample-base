@@ -5,6 +5,9 @@
 #include <stdexcept>
 
 juce::String default_font_path() {
+    // Beside the binary first: a device without the font in its system (the TrimUI Brick Pro) ships its own.
+    const auto beside = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getSiblingFile("LiberationSans-Regular.ttf");
+    if (beside.existsAsFile()) return beside.getFullPathName();
     const juce::String device = "/usr/share/fonts/ttf/LiberationSans-Regular.ttf";
     return juce::File(device).existsAsFile() ? device : "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf";
 }
