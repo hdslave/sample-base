@@ -50,6 +50,8 @@ private:
     void run_midi(Session& session);
     void midi_packet(Session& session, const MidiPortInfo& port, const MidiPacket& packet, bool syncing);
     void surface_event(Session& session, MidiEvent midi, bool syncing, uint64_t timestamp_ns);
+    void gamepad_event(Session& session, const GamepadEvent& event);
+    void move_event(Session& session, const MoveInput& event);
     void record_surface_packets();
     void poll_platform(Session& session);
     void follow_card(Session& session);
@@ -63,20 +65,29 @@ private:
     std::string mixer_set_command(const std::string& argument);
     std::string usb_output_command(const std::string& argument);
     std::string card_share_command(Session& session, const std::string& argument);
+    std::string gamepad_command(const std::string& argument);
+    std::string move_command(const std::string& argument);
 
     // App::midi_output()'s view of the MIDI thread's ports and the sync line.
     class Output : public MidiOutput {
     public:
-        Output(HardwareMidi& midi, ClockIo& clock) : midi(midi), clock(clock) {}
+        Output(HardwareMidi& midi, ClockIo& clock, SurfaceLights& lights) : midi(midi), clock(clock), lights(lights) {}
         const std::vector<MidiPortInfo>& ports() const override { return external; }
         bool send(const std::string& address, const MidiPacket& packet) override;
-        bool sync(bool high) override { return clock.output(high); }
+        bool sync(bool high) override {
+            bool line = clock.output(high);
+            if (!midi.has_surface()) return line;
+            lights.sync_out(high); synced = true; // sent after App::midi_output() returns
+            return true;
+        }
+        bool synced = false;
         void wake_at(Clock::time_point at) override { if (at < wake) wake = at; }
         void refresh(); // each pass: the external ports open now, when they changed
         Clock::time_point wake = Clock::time_point::max();
     private:
         HardwareMidi& midi;
         ClockIo& clock;
+        SurfaceLights& lights;
         std::vector<MidiPortInfo> external;
         unsigned seen = ~0u; // HardwareMidi::generation() last copied
     };
@@ -98,7 +109,8 @@ private:
     ClockIo clock;
     PowerButton power;
     SurfaceLights lights;
-    Output output {midi, clock}; // MIDI thread: App::midi_output()
+    MoveLights move_lights; // a Move's own (App::move_lights()), MIDI thread
+    Output output {midi, clock, lights}; // MIDI thread: App::midi_output()
 
     // Surface diagnostics; the MIDI thread queues packets, the service thread keeps them.
     MidiQueue<256, MidiPacket> surface_events;
@@ -119,5 +131,7 @@ private:
 
     // Service thread asks, MIDI thread acts.
     MidiQueue<32, MidiSendRequest> midi_output;
+    MidiQueue<32, GamepadEvent> gamepad_requests; // `gamepad`: keys and sticks as if by hand
+    MidiQueue<32, MoveInput> move_requests;       // `move`: the Move's controls as if by hand
     std::atomic<bool> audition_requested {false}, sync_requested {false};
 };

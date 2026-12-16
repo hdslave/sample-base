@@ -7,6 +7,9 @@
 #include "drivers/screen_mirror.h"
 #include "runtime/session.h"
 #include "surface/controls.h"
+#include "surface/gamepad.h"
+#include "surface/move_lights.h"
+#include "surface/move_surface.h"
 #include "surface/leds.h"
 #include "surface/midi.h"
 #include <juce_graphics/juce_graphics.h>
@@ -41,14 +44,15 @@ struct SurfaceEvent {
 
 // Hardware an app may use from the service thread only, in App::service()
 // and App::command(). The runtime owns it and restores it on exit (a card
-// lent to a computer comes back). The last four are read-only views of what the runtime runs itself.
+// lent to a computer comes back). The last four are read-only views of what the runtime runs itself; the power key
+// is polled by the runtime too, and the app answers a device's question on it (PowerButton::answer()).
 struct Hardware {
     HardwareMixer& mixer;
     Platform& platform;
     SystemServices& services;
     ClockIo& clock;
     CardShare& card;                  // SD card access over USB-C (drivers/card_share.h)
-    const PowerButton& power;         // The power key, polled on this thread
+    PowerButton& power;               // The power key, polled on this thread; a device's question answered here
     const JackDetect& jacks;          // Headphones and line out, polled on this thread
     const UsbAudioOutput& usb_output; // What a computer records over USB-C
     const MidiPorts& midi;            // MIDI ports as last scanned, once a second
@@ -72,10 +76,11 @@ public:
     // One complete message to `address`, written before this pass ends.
     // False when that port is gone or its queue is full.
     virtual bool send(const std::string& address, const MidiPacket& packet) = 0;
-    // CV_CLK_OUT high or low now. The first call takes the line (opt-in, as
-    // the `clock-out` command does); false when the kernel or another owner
-    // holds it, so an app should stop asking until the user turns it on
-    // again. On exit the runtime leaves it low and releases it.
+    // SYNC OUT high or low now: the surface's channel-16 CC 0 and CC 1, sent
+    // in this pass, and CV_CLK_OUT (the first call takes that line, opt-in, as
+    // the `clock-out` command does). False when neither the surface nor the
+    // line can be driven, so an app should stop asking until the user turns it
+    // on again. On exit the runtime leaves both low and releases the line.
     virtual bool sync(bool high) = 0;
     // Call the hook again by `at`; the earliest asked for in a pass wins.
     virtual void wake_at(Clock::time_point at) = 0;
@@ -136,6 +141,20 @@ public:
     // MIDI thread: a channel message from the control surface. Wheel Push
     // never arrives while it returns to the stock app.
     virtual void surface(const SurfaceEvent&) {}
+    // MIDI thread: a game controller's key or stick (surface/gamepad.h), on
+    // a device that has one (the TrimUI Brick); never on the MPC. Every pass
+    // of the MIDI loop hands over what came in, as soon as it arrives.
+    virtual void gamepad(const GamepadEvent&) {}
+    // MIDI thread: one of Ableton Move's controls (surface/move_surface.h),
+    // on a device that is a Move; never on the MPC. As gamepad(): every pass
+    // of the MIDI loop hands over what came in, as soon as it arrives.
+    virtual void move_input(const MoveInput&) {}
+    // Audio thread, on a device whose controls come in its own audio cycle
+    // (Ableton Move): one of them in the cycle that read it, before that
+    // cycle's render(), so a pad can sound in this very block; it reaches
+    // move_input() on the MIDI thread afterwards as ever. As render(): never
+    // allocate, block, lock or touch files.
+    virtual void move_now(const MoveInput&) {}
     // MIDI thread: any packet from an external port (DIN or USB MIDI),
     // including clock and SysEx.
     virtual void midi(const MidiPortInfo&, const MidiPacket&) {}
@@ -147,8 +166,16 @@ public:
     // MIDI thread, every 5 ms: request surface lights. Only changes are sent,
     // so asking for the same colour again costs nothing.
     virtual void lights(SurfaceLights&, Clock::time_point) {}
+    // MIDI thread, every 5 ms right after lights(), on a device that is a
+    // Move (never on the MPC): request Ableton Move's own lights
+    // (surface/move_lights.h). As with lights(), only changes are sent; an
+    // app that sets none leaves the device to show the MPC's lights its own
+    // way, if it has one.
+    virtual void move_lights(MoveLights&, Clock::time_point) {}
 
-    // Screen thread, once per frame: draw the whole 320 x 240 screen. Frames
+    // Screen thread, once per frame: draw the whole canvas, session().canvas
+    // (the 320 x 240 screen on the MPC; a larger panel's own size where the
+    // display driver offers one, with the screen's place in it). Frames
     // come as fast as the panel takes them (it has no vsync), at most 60 a
     // second; animate from the clock, not by counting frames. Not called
     // while a remote prompt is shown or with --headless.

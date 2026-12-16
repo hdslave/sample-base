@@ -71,6 +71,8 @@ void raise_priority() {
 // a named PCM) and its rate now.
 struct Target { std::string pcm, control; long rate = -1; };
 Target find_target(const std::string& requested, const char* control) {
+    if (requested == "host" || requested.rfind("host:", 0) == 0)
+        return {find_usb_host_pcm(!strcmp(control, "Capture Rate"), requested.size() > 5 ? requested.substr(5) : std::string()), {}, -1};
     if (requested != "auto") return {requested, {}, -1};
     Uac2Gadget gadget = find_uac2_gadget();
     return {gadget.pcm, gadget.control, gadget.pcm.empty() ? -1 : uac2_rate(gadget.control, control)};
@@ -122,6 +124,58 @@ Uac2Gadget find_uac2_gadget() {
         if (gadget && !id.empty()) return {"hw:CARD=" + id + ",DEV=0", "hw:CARD=" + id};
     }
     return {};
+}
+
+namespace {
+// Whether `device` on an open card has a PCM stream that way.
+bool has_pcm(snd_ctl_t* ctl, snd_pcm_info_t* pcm, int device, bool capture) {
+    snd_pcm_info_set_device(pcm, unsigned(device));
+    snd_pcm_info_set_subdevice(pcm, 0);
+    snd_pcm_info_set_stream(pcm, capture ? SND_PCM_STREAM_CAPTURE : SND_PCM_STREAM_PLAYBACK);
+    return snd_ctl_pcm_info(ctl, pcm) >= 0;
+}
+// Every USB audio card: `each(ctl, id, name)` for each, until it returns true.
+template <typename Each> void each_usb_card(Each each) {
+    snd_ctl_card_info_t* info; snd_ctl_card_info_alloca(&info);
+    int card = -1;
+    for (unsigned n = 0; n < 32 && snd_card_next(&card) >= 0 && card >= 0; ++n) {
+        snd_ctl_t* ctl = nullptr;
+        if (snd_ctl_open(&ctl, ("hw:" + std::to_string(card)).c_str(), SND_CTL_NONBLOCK) < 0) continue;
+        bool done = snd_ctl_card_info(ctl, info) >= 0 && !strcmp(snd_ctl_card_info_get_driver(info), "USB-Audio") &&
+                    each(ctl, std::string(snd_ctl_card_info_get_id(info)), std::string(snd_ctl_card_info_get_name(info)));
+        snd_ctl_close(ctl);
+        if (done) return;
+    }
+}
+} // namespace
+
+std::string find_usb_host_pcm(bool capture, const std::string& wanted) {
+    snd_pcm_info_t* pcm; snd_pcm_info_alloca(&pcm);
+    std::string found;
+    each_usb_card([&](snd_ctl_t* ctl, const std::string& id, const std::string&) {
+        if (!wanted.empty() && id != wanted) return false;
+        int device = -1;
+        for (unsigned d = 0; d < 8 && found.empty() && snd_ctl_pcm_next_device(ctl, &device) >= 0 && device >= 0; ++d)
+            if (has_pcm(ctl, pcm, device, capture)) found = "hw:CARD=" + id + ",DEV=" + std::to_string(device);
+        return !found.empty();
+    });
+    return found;
+}
+
+std::vector<UsbHostCard> list_usb_host_cards() {
+    snd_pcm_info_t* pcm; snd_pcm_info_alloca(&pcm);
+    std::vector<UsbHostCard> cards;
+    each_usb_card([&](snd_ctl_t* ctl, const std::string& id, const std::string& name) {
+        UsbHostCard card {id, name};
+        int device = -1;
+        for (unsigned d = 0; d < 8 && snd_ctl_pcm_next_device(ctl, &device) >= 0 && device >= 0; ++d) {
+            card.capture = card.capture || has_pcm(ctl, pcm, device, true);
+            card.playback = card.playback || has_pcm(ctl, pcm, device, false);
+        }
+        if (card.capture || card.playback) cards.push_back(card);
+        return false;
+    });
+    return cards;
 }
 
 long uac2_rate(const std::string& control, const char* name) {

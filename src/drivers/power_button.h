@@ -25,10 +25,23 @@ public:
     bool pressed() const { return down; }
     uint64_t presses() const { return press_count; }
     std::string json() const;
+    // A device whose power key asks before it turns off: on Ableton Move a press opens a "shut down?" question in
+    // its XMOS, held open until the app answers it (and counted as a press and its release here; the XMOS taking
+    // it back counts as another). The MPC's only reports presses: false, and answer() does nothing.
+    bool asks() const;
+    bool asking() const { return question; } // the question is open now
+    int charge() const { return battery; }    // the battery's charge, percent; -1 unknown (the MPC)
+    // Control thread: the app's answer to the question, the one the device asked or one the app opened itself.
+    // Stay on, or turn off: the device is then asked to (the project saved before). False, with why, when it
+    // could not be.
+    bool answer(bool off, std::string& why);
 private:
     void open_device();
     std::filesystem::path input_class, devices, path;
     int fd = -1;
     bool down = false;
     uint64_t press_count = 0, timestamp_ns = 0, retry_ns = 0;
+    bool question = false; // a device that asks: its question is open
+    int battery = -1;
+    uint64_t answered_ns = 0; // when the app last answered no (the device takes a moment to drop the question)
 };

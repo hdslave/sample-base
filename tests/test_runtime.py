@@ -377,7 +377,7 @@ class RuntimeTests(unittest.TestCase):
                 self.assertTrue(status.startswith("OK frames=") and status.endswith("push_exit=1 usb_output=stopped card_share=home "
                                                                      "audio_rate=44100 audio_periods=3 audio_latency_frames=384 audio_reopens=0 "
                                                                      "mirror=off mirror_size=0x0 mirror_fps=0 mirror_frames=0 mirror_late=0 mirror_bad=0 mirror_held=0 mirror_viewers=0 "
-                                                                     "file_share=off file_share_users=0"), status) # headless: no Screen Mirror, no File Sharing
+                                                                     "file_share=off file_share_users=0 gamepad_events=0 move_events=0 canvas=320x240@1"), status) # headless: no Screen Mirror, no File Sharing, the screen alone
                 self.assertNotIn("page=", status)
                 self.assertEqual(command("audition"), "OK audition pad 1")
                 for _ in range(300):
@@ -386,6 +386,27 @@ class RuntimeTests(unittest.TestCase):
                     time.sleep(0.01)
                 status = command("status")
                 self.assertIn("synthetic_events=2 held=0000 last_pad=1 velocity=100", status)
+                # A game controller's keys and sticks as if by hand, on a device with none (the starter takes no
+                # App::gamepad()): each reaches the MIDI thread as a made-up event.
+                self.assertEqual(command("gamepad press a"), "OK gamepad press a")
+                self.assertEqual(command("gamepad stick right 0.5 -1"), "OK gamepad stick right 0.5 -1")
+                self.assertTrue(command("gamepad press home").startswith("ERR use gamepad"))
+                for _ in range(300):
+                    if "gamepad_events=3" in command("status"):
+                        break
+                    time.sleep(0.01)
+                self.assertIn("synthetic_events=5", command("status"))
+                self.assertIn("gamepad_events=3 move_events=0 canvas=320x240@1", command("status"))
+                # Ableton Move's controls as if by hand, the same way (App::move_input()).
+                self.assertEqual(command("move press shift"), "OK move press shift")
+                self.assertEqual(command("move knob 2 -3"), "OK move knob 2 -3")
+                self.assertTrue(command("move pad 33").startswith("ERR use move"))
+                for _ in range(300):
+                    if "move_events=3" in command("status"):
+                        break
+                    time.sleep(0.01)
+                self.assertIn("synthetic_events=8", command("status"))
+                self.assertIn("gamepad_events=3 move_events=3 canvas=320x240@1", command("status"))
                 self.assertTrue(command("page pads").startswith("ERR use status"))
                 self.assertNotIn("app:", command("page pads"))
                 self.assertTrue(command("stock").startswith("OK"))

@@ -64,6 +64,12 @@ unsigned PowerButton::poll() {
     return changes;
 }
 
+bool PowerButton::asks() const { return false; }
+bool PowerButton::answer(bool, std::string& why) {
+    why = "the MPC's power key asks nothing";
+    return false;
+}
+
 std::string PowerButton::json() const {
     std::ostringstream out;
     out << "{\"available\":" << (fd >= 0 ? "true" : "false") << ",\"device\":" << json_string(fd >= 0 ? path.string() : "")

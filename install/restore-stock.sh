@@ -7,7 +7,24 @@ state=$(/bin/systemctl is-system-running 2>/dev/null || true)
 case "$state" in
     stopping|offline) exit 0 ;;
 esac
-# A card lent to a computer (src/drivers/card_share.h) comes back first: the
+# The USB-C port left a USB host (an app's USB host switch, dwc3's debugfs
+# mode) goes back to a device before anything else: dwc3 a device, then the
+# gadget bound once dwc3 has added its UDC again.
+DWC3_MODE=/sys/kernel/debug/usb/fcc00000.usb/mode
+case "$(cat "$DWC3_MODE" 2>/dev/null || true)" in host|otg)
+    { echo device > "$DWC3_MODE"; } 2>/dev/null || true
+    for TRY in 1 2 3 4 5; do
+        [ -e /sys/class/udc/fcc00000.usb ] && break
+        sleep 1
+    done
+    for GADGET in /sys/kernel/config/usb_gadget/*; do
+        [ -e "$GADGET/UDC" ] || continue
+        { [ -n "$(cat "$GADGET/UDC" 2>/dev/null)" ] || echo fcc00000.usb > "$GADGET/UDC"; } 2>/dev/null || true
+        break
+    done
+    ;;
+esac
+# A card lent to a computer (src/drivers/card_share.h) comes back next: the
 # medium out of the gadget even if the computer holds it, the mass-storage
 # function unlinked and removed, the other functions linked again in the
 # order the saved line names (the card share moved the network function

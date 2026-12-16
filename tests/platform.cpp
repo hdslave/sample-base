@@ -3,6 +3,7 @@
 #include "drivers/platform.h"
 #include "surface/midi.h"
 #include <cassert>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -112,6 +113,13 @@ int main(int argc, char** argv) {
         assert(storage.size() == 2 && storage[0].path == root.string() && !storage[0].read_only);
         assert(storage[0].total_bytes > 0 && storage[0].free_bytes <= storage[0].total_bytes);
         assert(storage[1].device == "/dev/sdb1" && storage[1].read_only && storage[1].total_bytes == 0);
+        // A device's own storage folders (SAMPLE_BASE_STORAGE), after the mounts; a relative or missing one left out.
+        const std::string extra = root.string() + ":relative:" + (root / "nowhere").string();
+        setenv("SAMPLE_BASE_STORAGE", extra.c_str(), 1);
+        storage = platform.storage();
+        unsetenv("SAMPLE_BASE_STORAGE");
+        assert(storage.size() == 3 && storage[2].path == root.string() && storage[2].device == "folder:" + root.string());
+        assert(storage[2].type == "folder" && !storage[2].read_only && storage[2].total_bytes > 0);
     }
     std::string restored; std::ifstream(root / "sys/class/backlight/panel/brightness") >> restored;
     assert(restored == "4" && !std::filesystem::exists(root / "run/sample-base-backlight"));

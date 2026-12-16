@@ -16,7 +16,8 @@
 //
 //   Home       the card is the MPC's (mounted by edisksd), or there is none
 //   Lending    a request is being carried out: every file system on the
-//              card unmounted through edisksd, then the card offered
+//              card unmounted through edisksd (tried for five seconds while
+//              something has a file open on it), then the card offered
 //   Lent       the computer owns the card; nothing on the MPC may touch it
 //   Returning  the medium taken back from the gadget, the card flushed and
 //              its partitions read again, edisksd mounting it again
@@ -96,5 +97,5 @@ private:
     enum class Ask : uint8_t { None, Lend, Return, Force } asked = Ask::None;
     std::vector<std::string> order; // The gadget's links before the card was offered
     void save() const;
-    Clock::time_point remount_until {}, next_try {}, next_follow {};
+    Clock::time_point lend_until {}, remount_until {}, next_try {}, next_follow {};
 };

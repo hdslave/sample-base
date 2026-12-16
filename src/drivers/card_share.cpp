@@ -86,6 +86,8 @@ bool CardShare::lend() {
     current.disk = card.disk;
     current.message.clear();
     current.state = CardShareState::Lending;
+    lend_until = Clock::now() + std::chrono::seconds(5);
+    next_try = {};
     asked = Ask::Lend;
     return true;
 }
@@ -97,7 +99,7 @@ void CardShare::take_back(bool force) {
 
 void CardShare::poll() {
     auto now = Clock::now();
-    if (asked == Ask::Lend) { asked = Ask::None; do_lend(); }
+    if (asked == Ask::Lend) { if (now >= next_try) { asked = Ask::None; do_lend(); } }
     else if (asked == Ask::Return || asked == Ask::Force) { bool force = asked == Ask::Force; asked = Ask::None; do_return(force); }
     if (current.state == CardShareState::Returning && now >= next_try) { next_try = now + std::chrono::milliseconds(250); remount(); }
     // The computer's side, four times a second.
@@ -125,14 +127,21 @@ void CardShare::do_lend() {
         remount_until = Clock::now() + std::chrono::seconds(5);
         next_try = {};
     };
+    // Still in use: a file on it may be open only for a moment (a folder being read, a file written out). Tried again
+    // until lend_until, what was unmounted already staying so.
+    auto busy = [&](const std::string& why) {
+        if (Clock::now() >= lend_until) { fail(why); return; }
+        next_try = Clock::now() + std::chrono::milliseconds(250);
+        asked = Ask::Lend;
+    };
     auto card = find_card(services.volumes(), current.disk);
     if (card.volumes.empty()) { current.state = CardShareState::Home; current.message = "no card"; return; }
     if (users) users->let_go(); // No network connection keeps the card's folder
     ::sync();
     for (const auto& volume : card.mounted)
-        if (!services.mount(volume.object, false)) { fail("the card is in use"); return; }
+        if (!services.mount(volume.object, false)) { busy("the card is in use"); return; }
     // Never offer a card that is still mounted here: edisksd's word, then the kernel's.
-    if (!find_card(services.volumes(), current.disk).mounted.empty() || mounted_here()) { fail("the card is still mounted"); return; }
+    if (!find_card(services.volumes(), current.disk).mounted.empty() || mounted_here()) { busy("the card is still mounted"); return; }
     order.clear();
     save(); // Before the gadget changes: a crash from here on still takes the card back
     std::string error;

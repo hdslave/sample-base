@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 // Audio between the MPC and a computer over USB-C. The kernel's UAC2 gadget
 // function (drivers/usb/gadget/function/f_uac2.c and u_audio.c) registers an
@@ -38,6 +39,19 @@ Uac2Gadget find_uac2_gadget();
 // A "Capture Rate" or "Playback Rate" control: the computer's current rate,
 // 0 while it is not streaming, or -1 without the control.
 long uac2_rate(const std::string& control, const char* name);
+// A USB audio device on the USB-C port while it is a USB host: the first card
+// whose driver is "USB-Audio" (snd-usb-audio, which also gives a device that
+// is audio and MIDI in one its MIDI ports) with a PCM that captures
+// (`capture`) or plays, as "hw:CARD=<id>,DEV=<n>"; empty without one. Such a
+// device runs on its own clock and has no pitch control: a stream opened on
+// it converts every frame and trims the drift, as with a named PCM.
+// `card`: that card's ALSA id only (UsbHostCard::id), any when empty.
+std::string find_usb_host_pcm(bool capture, const std::string& card = {});
+// The USB audio devices on the port, in ALSA's card order: each card's id
+// (what "host:<id>" opens), its name (the device's product string, as
+// snd-usb-audio names the card) and the directions it has.
+struct UsbHostCard { std::string id, name; bool capture = false, playback = false; };
+std::vector<UsbHostCard> list_usb_host_cards();
 
 enum class UsbStreamState : uint8_t { Stopped, Missing, Waiting, Running, Failed, Count };
 constexpr std::array<const char*, size_t(UsbStreamState::Count)> usb_stream_state_names {{"stopped", "missing", "waiting", "running", "failed"}};
@@ -92,8 +106,9 @@ public:
     UsbAudioInput(const UsbAudioInput&) = delete;
     UsbAudioInput& operator=(const UsbAudioInput&) = delete;
 
-    // "auto" finds the UAC2 gadget card; any other value is an ALSA PCM name
-    // whose rate is negotiated directly. Called from one control thread.
+    // "auto" finds the UAC2 gadget card, "host" a USB audio device on the port
+    // while it is a USB host (find_usb_host_pcm()), "host:<id>" that card only; any other value is an ALSA
+    // PCM name whose rate is negotiated directly. Called from one control thread.
     void start(const std::string& device);
     void stop();
     // Audio thread: `count` stereo frames, silent until enough are buffered.
@@ -167,8 +182,9 @@ public:
     UsbAudioOutput(const UsbAudioOutput&) = delete;
     UsbAudioOutput& operator=(const UsbAudioOutput&) = delete;
 
-    // "auto" finds the UAC2 gadget card; any other value is an ALSA PCM name,
-    // opened at the device's rate when it has no rate control. Called from one control
+    // "auto" finds the UAC2 gadget card, "host" a USB audio device on the port
+    // while it is a USB host (find_usb_host_pcm()), "host:<id>" that card only; any other value is an ALSA
+    // PCM name, opened at the device's rate when it has no rate control. Called from one control
     // thread; start() again restarts.
     void start(const std::string& device);
     void stop();
